@@ -1,0 +1,27 @@
+[Reach]
+	reachCreative = 200
+	reachLevel0 = 8
+	reachLevel1 = 12
+	reachLevel2 = 16
+	reachLevel3 = 32
+
+[MaxBlocksPlacedAtOnce]
+	maxBlocksPlacedAtOnceCreative = 10000
+	maxBlocksPlacedAtOnceLevel0 = 128
+	maxBlocksPlacedAtOnceLevel1 = 192
+	maxBlocksPlacedAtOnceLevel2 = 320
+	maxBlocksPlacedAtOnceLevel3 = 640
+
+[MaxBlocksPerAxis]
+	maxBlocksPerAxisCreative = 1000
+	maxBlocksPerAxisLevel0 = 16
+	maxBlocksPerAxisLevel1 = 20
+	maxBlocksPerAxisLevel2 = 24
+	maxBlocksPerAxisLevel3 = 32
+
+[MaxMirrorRadius]
+	maxMirrorRadiusCreative = 200
+	maxMirrorRadiusLevel0 = 16
+	maxMirrorRadiusLevel1 = 32
+	maxMirrorRadiusLevel2 = 48
+	maxMirrorRadiusLevel3 = 64
