@@ -64,6 +64,7 @@ public final class Carte extends Screen {
         centreY=jeu().f_91074_.m_20186_();
         centreZ=jeu().f_91074_.m_20189_();
     }
+    public void cadrer(int x,int y,int z) { centreX=x+.5; centreY=y+.5; centreZ=z+.5; deplacer(0,0); }
     public void tourner(int sens) { cap=(cap+45*sens)%360; }
     public void zoomer(double delta) {
         hauteur=(float)Math.max(10, Math.min(54, hauteur*Math.pow(.86,delta)));

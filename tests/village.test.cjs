@@ -159,3 +159,39 @@ test('Un sac plein empêche le démontage, le créatif ne donne aucune ressource
   assert.equal(c.defaire(),'')
   assert.deepEqual(c.solde(),[55,64,14,29])
 })
+
+function conseil(){
+  const handlers={}, messages=[]
+  const env={Java:{loadClass:()=>({getInstance:()=>({getColonyByPosFromWorld:()=>colonie})})},
+    NetworkEvents:{dataReceived:(k,f)=>handlers[k]=f},PlayerEvents:{loggedIn(){},loggedOut(){}},ServerEvents:{commandRegistry(){}}}
+  const maison=x=>({getPosition:()=>({x,y:62,z:0}),isInBuilding:p=>Math.abs(p.x-x)<=6&&p.y<=71,
+    getBuildingLevel:()=>x===4?2:0,isBuilt:()=>x===4})
+  const colonie={getPermissions:()=>({getOwner:()=>'bleu'}),getID:()=>3,
+    getCitizenManager:()=>({getCurrentCitizenCount:()=>9,getMaxCitizens:()=>12}),
+    getServerBuildingManager:()=>({getBuildings:()=>({values:()=>liste([maison(4),maison(-1)])})})}
+  const p={uuid:'bleu',level:{getBlock:(x,y,z)=>({pos:{x,y,z}})},blockPosition:()=>({x:0,y:62,z:0}),
+    sendData:(k,v)=>messages.push([k,v])}
+  vm.runInNewContext(source,env)
+  return {env,colonie,p,messages,clic:(x,y)=>handlers.cossaks_choix({player:p,data:{getInt:k=>({x,y,z:0,numero:7})[k]}})}
+}
+test('Le registre est ordonné et indique les habitants et le stock du dépôt séparément',()=>{
+  let t=conseil()
+  t.env.envoyerStock(t.p,{colonie:t.colonie,total:[80,100],entrepot:[7,12]})
+  let s=t.messages[0][1]
+  assert.deepEqual([s.population,s.capacite,s.bois,s.depotBois,s.depotPierre],[9,12,80,7,12])
+  assert.deepEqual(JSON.parse(s.registre).map(b=>[b.x,b.niveau,b.fini]),[[-1,0,false],[4,2,true]])
+})
+test('Le toit sélectionne le bâtiment le plus proche, le bloc principal est prioritaire',()=>{
+  let t=conseil()
+  t.clic(0,70)
+  assert.equal(t.messages[0][1].cle,'-1,62,0')
+  assert.equal(t.env.chercherBatiment(t.colonie,{x:4,y:62,z:0}).x,4)
+  assert.equal(t.env.chercherBatiment(t.colonie,{x:1,y:78,z:0}),null)
+})
+test('Pas de sélection hors de portée ou dans une colonie étrangère',()=>{
+  let t=conseil()
+  t.clic(101,62)
+  t.p.uuid='rouge'
+  t.clic(4,62)
+  assert.equal(t.messages.length,0)
+})

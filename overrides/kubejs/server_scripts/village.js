@@ -84,7 +84,11 @@ function restaurer(p,retraits) {
   return ok
 }
 function envoyerStock(p,s) {
-  p.sendData('cossaks_solde',{bois:s.total[0],pierre:s.total[1],racks:s.racks,nom:s.nom,libre:s.libre})
+  let c=s.colonie, habitants=c?c.getCitizenManager():null
+  p.sendData('cossaks_solde',{bois:s.total[0],pierre:s.total[1],racks:s.racks,nom:s.nom,libre:s.libre,
+    depotBois:s.entrepot[0],depotPierre:s.entrepot[1],id:c?c.getID():-1,
+    population:c?habitants.getCurrentCitizenCount():0,capacite:c?habitants.getMaxCitizens():0,
+    registre:JSON.stringify(c?registreVillage(c):[])})
 }
 function menuVillage(p){
   let s=stockVillage(p)
@@ -104,4 +108,39 @@ NetworkEvents.dataReceived('cossaks_stock',e=>{
   if(derniereLecture[cle] && t-derniereLecture[cle]<750)return
   derniereLecture[cle]=t
   envoyerStock(p,stockVillage(p))
+})
+
+// Le serveur résout les clics dans les volumes enregistrés par MineColonies.
+function registreVillage(c){
+  let liste=c.getServerBuildingManager().getBuildings().values().toArray()
+  let resultat=[]
+  for(let i=0;i<liste.length;i++){
+    let b=liste[i], pos=b.getPosition()
+    resultat.push({x:pos.x,y:pos.y,z:pos.z,niveau:b.getBuildingLevel(),fini:b.isBuilt()})
+  }
+  return resultat.sort((u,v)=>u.x-v.x||u.z-v.z||u.y-v.y)
+}
+function chercherBatiment(c,pos){
+  let liste=c.getServerBuildingManager().getBuildings().values().toArray()
+  let proche=null, distance=Infinity
+  for(let i=0;i<liste.length;i++){
+    let b=liste[i], q=b.getPosition()
+    let d=(q.x-pos.x)*(q.x-pos.x)+(q.y-pos.y)*(q.y-pos.y)+(q.z-pos.z)*(q.z-pos.z)
+    if(!d)return q
+    if(d<distance && b.isInBuilding(pos)){proche=q;distance=d}
+  }
+  return proche
+}
+const derniersClics={}
+NetworkEvents.dataReceived('cossaks_choix',e=>{
+  let p=e.player, cle=String(p.uuid), t=Date.now()
+  if(t-derniersClics[cle]<80)return
+  derniersClics[cle]=t
+  let origine=p.blockPosition(), c=colonieIci(p,origine)
+  if(!proprietaire(p,c))return
+  let x=e.data.getInt('x'), y=e.data.getInt('y'), z=e.data.getInt('z')
+  if(Math.abs(x-origine.x)>100||Math.abs(z-origine.z)>100||Math.abs(y-origine.y)>128)return
+  let pos=p.level.getBlock(x,y,z).pos
+  let q=chercherBatiment(c,pos)
+  p.sendData('cossaks_selection',{id:c.getID(),numero:e.data.getInt('numero'),cle:q?[q.x,q.y,q.z].join(','):''})
 })

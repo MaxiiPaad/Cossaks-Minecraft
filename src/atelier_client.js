@@ -7,6 +7,68 @@ const a={
   statut:'',retour:'',heure:0,info:'',jusqua:0,stock:null,lecture:0,icones:{},vues:{}
 }
 
+const GestionClient=Java.loadClass('com.minecolonies.api.colony.IColonyManager')
+let choisi='', numero=0, dernierClic=0, doubleClic=false
+function reference(b){return [b.x,b.y,b.z].join(',')}
+function selection(){
+  let liste=a.stock?a.stock.liste:[]
+  for(let i=0;i<liste.length;i++)if(reference(liste[i])===choisi)return liste[i]
+  return null
+}
+function messageCarte(msg){a.info=msg;a.jusqua=Date.now()+3200}
+function vueBatiment(b){
+  let c=GestionClient.getInstance().getColonyView(Client.level,Client.player.blockPosition())
+  if(!c||c.getID()!==a.stock.id)return null
+  return c.getClientBuildingManager().getBuilding(Client.level.getBlock(b.x,b.y,b.z).pos)
+}
+function renseigner(b){
+  try{
+    let v=vueBatiment(b)
+    if(v){
+      b.nom=String(v.getBuildingDisplayName())
+      if(b.nom.indexOf('com.minecolonies.building.')===0)b.nom=String(Text.translate(b.nom).getString())
+      b.ordre=v.hasWorkOrder()
+    }
+  }catch(err){console.warn('Lecture MineColonies '+err)}
+}
+function gerer(){
+  let b=selection()
+  if(!b)return
+  try{
+    let v=vueBatiment(b)
+    if(v){v.openGui(false);return}
+  }catch(err){console.warn('Fenêtre MineColonies '+err)}
+  messageCarte('Gestion indisponible • rapproche-toi du bâtiment')
+}
+function parcourir(delta){
+  numero++
+  let liste=a.stock.liste, i=liste.indexOf(selection())
+  if(!liste.length){messageCarte('Aucun bâtiment enregistré');return}
+  let b=liste[((i<0?(delta>0?-1:0):i)+delta+liste.length)%liste.length]
+  choisi=reference(b)
+  renseigner(b)
+  Vue.active().cadrer(b.x,b.y,b.z)
+  a.jusqua=0
+}
+function viserBatiment(){
+  let pos=Vue.curseur()
+  if(!a.stock||!a.stock.nom||!pos)return
+  let t=Date.now()
+  doubleClic=t-dernierClic<450
+  dernierClic=t
+  Client.player.sendData('cossaks_choix',{x:pos.x,y:pos.y,z:pos.z,numero:++numero})
+}
+NetworkEvents.dataReceived('cossaks_selection',e=>{
+  if(!Vue.active()||a.ouvert||!a.stock||a.stock.id!==e.data.getInt('id')||numero!==e.data.getInt('numero'))return
+  let avant=choisi
+  choisi=String(e.data.getString('cle'))
+  let b=selection()
+  if(!b){messageCarte('Aucun bâtiment ici • utilise la liste');return}
+  renseigner(b)
+  a.jusqua=0
+  if(doubleClic&&avant===choisi)gerer()
+})
+
 function annuler() {
   a.depart=null; a.fin=null; a.code=''; a.devis=''; a.plan=null; a.scene=null
   a.statut=''; a.retour=''; a.info=''
@@ -24,8 +86,11 @@ function transmettre(valider) {
 }
 NetworkEvents.dataReceived('cossaks_solde',ev=>{
   let d=ev.data
-  a.stock={bois:d.getInt('bois'),pierre:d.getInt('pierre'),libre:d.getBoolean('libre'),
+  if(!a.stock||a.stock.id!==d.getInt('id'))choisi=''
+  a.stock={id:d.getInt('id'),liste:JSON.parse(String(d.getString('registre'))),
+    pop:d.getInt('population'),max:d.getInt('capacite'),db:d.getInt('depotBois'),dp:d.getInt('depotPierre'),bois:d.getInt('bois'),pierre:d.getInt('pierre'),libre:d.getBoolean('libre'),
     nom:String(d.getString('nom')),racks:d.getInt('racks')}
+  if(selection())renseigner(selection())
 })
 NetworkEvents.dataReceived('cossaks_resultat',ev=>{
   let d=ev.data
@@ -105,6 +170,8 @@ function choisirPoint() {
 }
 function agir(cle) {
   if(a.statut==='envoi')return
+  if(cle==='gerer'){gerer();return}
+  if(cle==='suivant'||cle==='precedent'){parcourir(cle==='suivant'?1:-1);return}
   if(cle==='defaire' && a.ouvrage){
     if(a.confirmation>Date.now()){
       a.confirmation=0
@@ -197,6 +264,23 @@ function dessiner(e){
     bouton('centre','Centrer',252,haut+4,44,14,false,false)
     bouton('sortie','F12  X',299,haut+4,52,14,false,false)
     if(!a.ouvert){
+      if(stock&&stock.nom){
+        cadre(0,haut+24,356,18)
+        zone('fond',0,haut+24,356,18)
+        texte('Habitants '+stock.pop+'/'+stock.max,7,haut+29,0x9FE6CB)
+        texte('Bâtiments '+stock.liste.length,116,haut+29,0xE2D9BF)
+        texte(court('Dépôt  '+stock.db+' bois  '+stock.dp+' pierre',147),204,haut+29,0xF5D29A)
+        let b=selection()
+        if(b){
+          cadre(0,8,356,40)
+          zone('fond',0,8,356,40)
+          bouton('precedent','<',5,13,20,30,false,false)
+          bouton('suivant','>',331,13,20,30,false,false)
+          texte(court((stock.liste.indexOf(b)+1)+'/'+stock.liste.length+'   '+(b.nom||'Bâtiment'),215),31,16,0xFFDE9C)
+          texte(court('Niv. '+b.niveau+'   •   '+(b.ordre?'Ordre en cours':b.fini?'Construit':'À construire')+'   •   '+b.x+', '+b.z,215),31,31,0xBBD8D5)
+          bouton('gerer','Gérer',250,14,75,27,true,false)
+        }else bouton('suivant','Mes bâtiments  >',105,29,146,19,false,false)
+      }
       let confirmer=a.confirmation>t
       if(a.ouvrage){
         bouton('ouvrir','Construire   F6',58,75,116,19,true,false)
@@ -286,16 +370,18 @@ global.atelierClient={
     if(e.button===1){
       if(a.depart)annuler()
       else if(a.ouvert)basculer()
+      else {choisi='';numero++;a.jusqua=0}
     }else if(cle==='centre')e.screen.recentrer()
     else if(cle==='sortie')e.screen.onClose()
     else if(cle)agir(cle)
     else if(a.ouvert)choisirPoint()
+    else viserBatiment()
   },
   relacher(e){if(a.capture===e.button){a.capture=-1;e.setCanceled(true)}},
   glisser(e){if(a.capture===e.button)e.setCanceled(true)},
   fermer(e){
     if(e.screen instanceof Vue){
-      a.ouvert=false;a.confirmation=0;a.capture=-1;a.boutons=[];a.stock=null;a.lecture=0
+      a.ouvert=false;a.confirmation=0;a.capture=-1;a.boutons=[];a.stock=null;a.lecture=0;choisi='';numero++;dernierClic=0
       annuler()
     }
   },

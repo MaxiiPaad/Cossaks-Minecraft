@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 INDEX = ROOT / "mods.lock.json"
 CAMERA = "overrides/mods/cossaks-vue-" + VERSION + ".jar"
 
