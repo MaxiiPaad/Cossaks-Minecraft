@@ -1,4 +1,4 @@
-// Forge enregistre ses écouteurs au premier chargement. Les fonctions d'affichage
+// Forge enregistre ses écouteurs au premier chargement. Les fonctions d’affichage
 // restent dans client_scripts pour pouvoir les recharger sans doubler les clics.
 if (Platform.isClientEnvironment()) {
   let ecouter = (evenement, nom) => {

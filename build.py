@@ -1,15 +1,20 @@
-"""Construit le .mrpack localement avec Python 3.10+ et la bibliothèque standard."""
+"""Construit le paquet CurseForge avec Python 3.10+ et le JDK 17."""
 import argparse
 import gzip
 import hashlib
 import json
 from pathlib import Path
 import struct
-from urllib.parse import unquote, urlsplit
+from io import BytesIO
+import os
+import subprocess
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
-INDEX = ROOT / "modrinth.index.json"
+VERSION = "0.3.0"
+INDEX = ROOT / "mods.lock.json"
+CAMERA = "overrides/mods/cossaks-vue-" + VERSION + ".jar"
 
 
 def porte():
@@ -68,56 +73,86 @@ def porte():
     return gzip.compress(champ(10, "", data), mtime=0)
 
 
-def verifier(index, dossier):
-    chemins = set()
-    for mod in index["files"]:
-        chemin = mod["path"]
-        url = urlsplit(mod["downloads"][0])
-        if (url.scheme != "https" or url.netloc != "cdn.modrinth.com"
-                or chemin != "mods/" + unquote(url.path.split("/")[-1])
-                or not chemin.endswith(".jar") or chemin.count("/") != 1
-                or "\\" in chemin or chemin in chemins):
-            raise ValueError(chemin)
-        chemins.add(chemin)
+def verifier(mods, dossier):
+    ids, noms = set(), set()
+    for mod in mods:
+        if mod['projectID'] in ids or mod['filename'] in noms:
+            raise ValueError('Mod en double')
+        ids.add(mod['projectID'])
+        noms.add(mod['filename'])
         if dossier:
-            contenu = (dossier / Path(chemin).name).read_bytes()
-            if len(contenu) != mod["fileSize"]:
-                raise ValueError(f"Taille incorrecte pour {chemin}")
-            for algo in ("sha1", "sha512"):
-                if hashlib.new(algo, contenu).hexdigest() != mod["hashes"][algo]:
-                    raise ValueError(f"{algo} incorrect pour {chemin}")
+            data = (dossier / mod['filename']).read_bytes()
+            if len(data) != mod['size'] or hashlib.sha512(data).hexdigest() != mod['sha512']:
+                raise ValueError('JAR modifié ' + mod['filename'])
 
 
-def construire(dossier=None):
-    index = json.loads(INDEX.read_text(encoding="utf-8"))
-    verifier(index, dossier)
-    fichiers = {
-        INDEX.name: INDEX.read_bytes(),
-        "overrides/schematics/porte_du_bourg.nbt": porte(),
-    }
-    for chemin in ("overrides/config/effortlessbuilding-common.toml",
-                   "overrides/kubejs/startup_scripts/atelier.js"):
-        fichiers[chemin] = (ROOT / chemin).read_bytes()
-    # La même géométrie est chargée sur les deux côtés, sans état mutable partagé.
-    serveur = "overrides/kubejs/server_scripts/village.js"
-    client = "overrides/kubejs/client_scripts/atelier.js"
-    plans = (ROOT / "src/plans.js").read_bytes()
-    fichiers[serveur] = (ROOT / serveur).read_bytes() + plans + (ROOT / "src/chantier.js").read_bytes()
-    fichiers[client] = plans + (ROOT / "src/atelier_client.js").read_bytes()
-    sortie = ROOT / ("Cossaks-Minecraft-" + index["versionId"] + ".mrpack")
-    with ZipFile(sortie, "w") as archive:
+def zipper(fichiers):
+    tampon = BytesIO()
+    with ZipFile(tampon, 'w') as archive:
         for chemin, contenu in sorted(fichiers.items()):
             info = ZipInfo(chemin, (2026, 12, 19, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             archive.writestr(info, contenu, compress_type=ZIP_DEFLATED, compresslevel=9)
-    with ZipFile(sortie) as archive:
+    with ZipFile(tampon) as archive:
         assert archive.testzip() is None
         assert {k: archive.read(k) for k in archive.namelist()} == fichiers
-    print(sortie.name, len(index["files"]), "mods", hashlib.sha256(sortie.read_bytes()).hexdigest())
+    return tampon.getvalue()
 
 
-if __name__ == "__main__":
+def arbre(dossier):
+    return {f.relative_to(dossier).as_posix(): f.read_bytes() for f in dossier.rglob('*') if f.is_file()}
+
+
+def compiler(libs):
+    # Les sources ciblent les noms SRG du client Forge installé.
+    libs = libs.resolve()
+    jars = sorted(p for p in libs.rglob('*.jar') if not any(
+        mot in p.as_posix() for mot in ('-server.jar', '/minecraft/server/', '-slim.jar', '-extra.jar')))
+    if not any(j.name == 'forge-1.20.1-47.4.32-client.jar' for j in jars):
+        raise ValueError('L’installation du client Forge 47.4.32 doit être complète.')
+    dossier = ROOT / 'camera'
+    code = sorted(str(f) for f in (dossier / 'src').rglob('*.java'))
+    with TemporaryDirectory() as temporaire:
+        subprocess.run(['javac', '-proc:none', '--release', '17', '-encoding', 'UTF-8',
+                        '-cp', os.pathsep.join(map(str, jars)), '-d', temporaire, *code], check=True)
+        fichiers = arbre(dossier / 'resources') | arbre(Path(temporaire))
+        fichiers['META-INF/MANIFEST.MF'] = (
+            b'Manifest-Version: 1.0\r\nMixinConfigs: cossaks_vue.mixins.json\r\n\r\n')
+        return zipper(fichiers)
+
+
+def construire(libs, dossier):
+    mods = json.loads(INDEX.read_text(encoding='utf-8'))
+    verifier(mods, dossier)
+    manifeste = {
+        'minecraft': {'version': '1.20.1', 'modLoaders': [{'id': 'forge-47.4.32', 'primary': True}]},
+        'manifestType': 'minecraftModpack', 'manifestVersion': 1,
+        'name': 'Cossaks Minecraft', 'version': VERSION, 'author': 'MaxiiPaad',
+        'files': [{'projectID': m['projectID'], 'fileID': m['fileID'], 'required': True} for m in mods],
+        'overrides': 'overrides'
+    }
+    commun = (ROOT / 'src/plans.js').read_bytes() + (ROOT / 'src/etats.js').read_bytes()
+    serveur = 'overrides/kubejs/server_scripts/village.js'
+    fichiers = {
+        'manifest.json': (json.dumps(manifeste, indent=2) + '\n').encode(),
+        'overrides/schematics/porte_du_bourg.nbt': porte(),
+        CAMERA: compiler(libs),
+        serveur: commun + (ROOT / serveur).read_bytes() + (ROOT / 'src/chantier.js').read_bytes(),
+        'overrides/kubejs/client_scripts/atelier.js': commun + (ROOT / 'src/atelier_client.js').read_bytes(),
+    }
+    for chemin in ('overrides/config/effortlessbuilding-common.toml',
+                   'overrides/kubejs/startup_scripts/atelier.js'):
+        fichiers[chemin] = (ROOT / chemin).read_bytes()
+    data = zipper(fichiers)
+    sortie = ROOT / ('Cossaks-Minecraft-' + VERSION + '.zip')
+    sortie.write_bytes(data)
+    print(sortie.name, len(mods), 'mods externes + caméra', hashlib.sha256(data).hexdigest())
+
+
+if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--mods", type=Path, help="Vérifier aussi les JAR déjà téléchargés dans ce dossier.")
-    construire(cli.parse_args().mods)
+    cli.add_argument('--libraries', type=Path, required=True, help='Dossier libraries de Forge 47.4.32')
+    cli.add_argument('--mods', type=Path, help='Vérifier la taille et SHA-512 des mods CurseForge')
+    args = cli.parse_args()
+    construire(args.libraries, args.mods)

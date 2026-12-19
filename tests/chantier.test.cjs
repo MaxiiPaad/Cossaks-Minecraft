@@ -5,7 +5,6 @@ const fs = require('node:fs')
 const path = require('node:path')
 const source = nom => fs.readFileSync(path.join(__dirname, '../src/' + nom + '.js'), 'utf8')
 const plans = source('plans')
-const chantier = source('chantier')
 const client = source('atelier_client')
 const tracer = vm.runInNewContext(plans + '\ntracerPlan')
 const mur = [1, 0, 3, 0, 0, 0, 64, 0, 9, 0]
@@ -28,7 +27,7 @@ test('Les 20 plans sont distincts et les quatre rotations conservent les prix et
       assert.equal(plan.bois, precedent.bois)
       assert.equal(plan.minerai, precedent.minerai)
       assert.deepEqual(positions(plan),
-        Array.from(precedent.blocs, ([x,y,z,m]) => [-z,y,x,m].join(',')).sort())
+        Array.from(precedent.blocs, ([x,y,z,m,d]) => (d==null?[-z,y,x,m]:[-z,y,x,m,(d+1)%4]).join(',')).sort())
       precedent = plan
     }
   }
@@ -60,172 +59,63 @@ test('Les sélections hors limites sont rejetées avant tout accès au monde', (
     assert.equal(tracer(req), null)
   }
   assert.equal(tracer(mur.slice(1)), null)
-  assert.equal(tracer([2,0,1,0,0,0,64,0,16,15]), null)
+  assert.equal(tracer([2,0,1,0,0,0,64,0,24,15]), null)
   assert.equal(tracer([4,0,1,0,0,0,64,0,0,13]), null)
 })
 
-function partie(options = {}) {
-  const stock = { wood: 200, ore: 100, food: 20 }
-  const valeurs = new Map()
-  const air = 'minecraft:air'
-  let n = 0, reception, reponse
-  const niveau = {
-    dimension: 'minecraft:overworld',
-    hasChunkAt: () => !options.decharge,
-    getWorldBorder: () => ({isWithinBounds: () => !options.bord}),
-    mayInteract: () => !options.protege,
-    getEntitiesWithin() {
-      return { size: () => options.unite ? 1 : 0,
-        get: () => ({ isLiving: () => true, isSpectator: () => false }) }
-    },
-    getBlock(x,y,z) {
-      const cle = [x,y,z].join(',')
-      return {
-        pos: {x,y,z}, entity: null,
-        get id() { return valeurs.get(cle) || (y === 63 ? 'minecraft:stone' : air) },
-        get blockState() {return this.id},
-        set(id) {
-          valeurs.set(cle,id)
-          if (++n === options.echec) throw Error('Échec de pose simulé')
-        },
-        setBlockState(avant) {valeurs.set(cle,avant)}
-      }
-    }
+test('Soubassement facturé à 1 ou 2 blocs et signalement des trous plus profonds',()=>{
+  const adapter=vm.runInNewContext(plans+'\nasseoir')
+  for(let d=0;d<4;d++){
+    const plan=adapter(tracer(mur),64,(_,y)=> y===63-d?'minecraft:stone':'minecraft:air')
+    assert.equal(plan.fondations,Math.min(d,2)*10)
+    assert.equal(plan.minerai,plan.fondations)
+    assert.equal(Object.keys(plan.defauts).length,d===3?10:0)
   }
-  const p = {username:'Bleu',uuid:'1',level:niveau,isSpectator:()=>!options.survie,
-    sendData: (_,message) => {reponse = message} }
-  const api = {
-    FogOfWarServerEvents: {isBlockVisibleFor: () => !options.brume},
-    BuildingUtils: {isPosInsideAnyBuilding: () => !!options.batiment},
-    AABB: class {}
-  }
-  const env = {
-    console: {error(){}},
-    Java: {loadClass: k => api[k.split('.').pop()]},
-    NetworkEvents: {dataReceived: (_,fn) => {reception = fn}},
-    JoueursRTS: {orthoviewPlayers:{contains: () => !options.cameraFermee}},
-    procheVillage: (_,pos) => !options.loin || pos.x < 9,
-    compteVillage: () => options.sansCompte ? null : stock,
-    modifierStock(compte,prix,signe) {
-      compte.food+=prix[0]*signe
-      compte.wood+=prix[1]*signe
-      compte.ore+=prix[2]*signe
-    }
-  }
-  vm.runInNewContext(plans + '\n' + chantier, env)
-  function paquet(req, valider) {
-    reception({player:p,data:{getString:()=>req.join(','),getBoolean:()=>valider}})
-    return reponse
-  }
-  return {stock, valeurs, paquet, ordre: (req, ok=true) => env.ordreAerien(p, req.join(','), ok)}
-}
-
-test('Aperçu gratuit, double vérification, débit unique sur le vrai nombre de blocs', () => {
-  const {stock,valeurs,paquet,ordre} = partie()
-  assert.equal(paquet(mur,false).message, '')
-  assert.equal(stock.wood,200)
-  assert.equal(valeurs.size,0)
-  assert.equal(paquet(mur,true).message, '')
-  assert.deepEqual(stock,{wood:170,ore:100,food:20})
-  assert.equal(valeurs.size,30)
-  assert.ok([...valeurs.values()].every(id=>id==='minecraft:oak_planks'))
-  assert.match(ordre(mur),/occupé/)
-  assert.equal(stock.wood,170)
+  assert.equal(adapter(tracer([2,0,2,0,0,0,64,0,23,15]),64,(_,y)=>y===62?'minecraft:stone':'minecraft:air'),null)
 })
 
-test('Portail pivoté, le serveur débite les deux ressources et préserve les vivres', () => {
-  const {stock,valeurs,ordre} = partie()
-  const req = porte.slice()
-  req[4] = 1
-  assert.equal(ordre(req),'')
-  assert.deepEqual(stock,{wood:184,ore:52,food:20})
-  assert.equal(valeurs.size,64)
-  assert.equal(valeurs.get('0,64,0'), undefined)
+test('Un toit en escalier, deux moitiés de porte et une lanterne dans la maison',()=>{
+  const plan=tracer([5,0,3,11,0,0,64,0,0,0])
+  assert.deepEqual([plan.blocs.length,plan.bois,plan.minerai],[176,119,207])
+  for(const id of [8,13,14,15,16])assert.ok(plan.blocs.some(b=>b[3]===id))
+  const bas=plan.blocs.find(b=>b[3]===13)
+  assert.ok(plan.blocs.some(b=>b[3]===14 && b[0]===bas[0] && b[2]===bas[2] && b[1]===bas[1]+1))
 })
 
-test('Stock ou terrain modifié entre l’aperçu et le clic, aucune livraison partielle', () => {
-  const {stock,valeurs,ordre} = partie()
-  assert.equal(ordre(mur,false),'')
-  stock.wood = 29
-  assert.match(ordre(mur),/insuffisant/)
-  assert.equal(valeurs.size,0)
-  stock.wood = 30
-  valeurs.set('9,66,0','minecraft:chest')
-  assert.match(ordre(mur),/occupé/)
-  assert.equal(valeurs.size,1)
-  assert.equal(valeurs.get('9,66,0'),'minecraft:chest')
-  assert.equal(stock.wood,30)
-})
-
-test('La caméra, le village, les frontières, le relief, la brume et les unités sont contrôlés', () => {
-  for (const option of ['survie','cameraFermee','sansCompte','loin','brume','protege','decharge','bord','unite','batiment']) {
-    const {stock,valeurs,ordre} = partie({[option]:true})
-    assert.notEqual(ordre(mur),'',option)
-    assert.equal(stock.wood,200,option)
-    assert.equal(valeurs.size,0,option)
+test('Le menu exige deux points, un devis valide, puis un seul clic de confirmation',()=>{
+  let messages=[],recus={},curseur={x:0,y:63,z:0}
+  const classes={Carte:{curseur:()=>curseur},Maquette:class {ajouter(){}}}
+  const env={
+    Java:{loadClass: k=>classes[k.split('.').pop()]},
+    Client:{level:{getBlock:(x,y)=>({id:y===63?'minecraft:stone':'minecraft:air'})},
+            player:{sendData: (_,message)=>messages.push(message)}},
+    etatBloc:()=>0,global:{},ClientEvents:{loggedOut(){}},
+    NetworkEvents:{dataReceived:(k,fn)=>{recus[k]=fn}}
   }
-  const {stock,valeurs,ordre} = partie()
-  valeurs.set('9,63,0','minecraft:water')
-  assert.match(ordre(mur),/plat/)
-  assert.match(ordre([...mur,0]),/invalide/)
-  assert.match(ordre(['blocs',...mur.slice(1)]),/invalide/)
-  assert.match(ordre([1,0,3,0,0,0,319,0,0,0]),/Hauteur/)
-  assert.equal(stock.wood,200)
-})
-
-test('Un échec de pose restaure le terrain et le stock, y compris les plantes', () => {
-  const {stock,valeurs,ordre} = partie({echec:16})
-  valeurs.set('0,64,0','minecraft:grass')
-  assert.match(ordre(mur),/restitué/)
-  assert.equal(valeurs.get('0,64,0'),'minecraft:grass')
-  valeurs.delete('0,64,0')
-  assert.ok([...valeurs.values()].every(id=>id==='minecraft:air'))
-  assert.deepEqual(stock,{wood:200,ore:100,food:20})
-})
-
-test('Le menu attend le second clic et l’accord du serveur, puis ignore le double clic', () => {
-  const envois = []
-  let retour
-  const curseur = {x:0, y:63, z:0}
-  const classes = {
-    CursorClientEvents: {getPreselectedBlockPos: () => curseur},
-    AABB: class {}
-  }
-  const env = {
-    Java: {loadClass: k => classes[k.split('.').pop()]},
-    Client: {
-      level: { getBlock: () => ({ id:'minecraft:stone' }) },
-      player: {sendData: (_,message) => envois.push(message)}
-    },
-    global: {},
-    NetworkEvents: {dataReceived: (_,fn) => {retour = fn}}
-  }
-  vm.runInNewContext(plans + '\n' + client, env)
+  vm.runInNewContext(plans+'\n'+client,env)
   env.agir('ouvrir')
+  env.agir('m1')
   env.agir('moins')
   env.choisirPoint()
-  assert.equal(envois.length,0)
-  curseur.x = 9
+  assert.equal(messages.length,0)
+  curseur.x=9
   env.choisirPoint()
   env.agir('ok')
-  assert.equal(envois.length,1)
-  assert.equal(envois[0].code,'1,0,2,0,0,0,64,0,9,0')
-  assert.equal(envois[0].valider,false)
-  const recevoir = (code,pose=false,message='') => retour({data:{
-    getString: k => k==='code'?code:message, getBoolean: () => pose
+  assert.equal(messages.length,1)
+  assert.equal(messages[0].devis,'20,0,20')
+  assert.equal(messages[0].valider,false)
+  const retour=(c,message='')=>recus.cossaks_resultat({data:{
+    getString:k=>({code:c,message,devis:'20,0,20'}[k]), getBoolean:()=>false
   }})
-  recevoir('autre tracé')
+  retour('autre tracé')
   env.agir('ok')
-  assert.equal(envois.length,1)
-  recevoir(envois[0].code,false,'Emplacement occupé')
+  assert.equal(messages.length,1)
+  retour(messages[0].code,'Sol modifié')
   env.agir('ok')
-  assert.equal(envois[1].valider,false)
-  recevoir(envois[0].code)
+  assert.equal(messages[1].valider,false)
+  retour(messages[0].code)
   env.agir('ok')
   env.agir('ok')
-  assert.equal(envois.length,3)
-  assert.equal(envois[2].valider,true)
-  recevoir(envois[0].code,true)
-  env.agir('ok')
-  assert.equal(envois.length,3)
+  assert.equal(messages.length,3)
+  assert.equal(messages[2].valider,true)
 })

@@ -1,39 +1,35 @@
-// Les positions sont celles du curseur de Reign of Nether, y compris après un zoom.
-const EcranRTS = Java.loadClass('com.solegendary.reignofnether.guiscreen.TopdownGui')
-const CurseurRTS = Java.loadClass('com.solegendary.reignofnether.cursor.CursorClientEvents')
-const InterfaceRTS = Java.loadClass('com.solegendary.reignofnether.hud.HudClientEvents')
-const StockLocal = Java.loadClass('com.solegendary.reignofnether.resources.ResourcesClientEvents')
-const RenduRTS = Java.loadClass('com.solegendary.reignofnether.util.MyRenderer')
-const Limites = Java.loadClass('net.minecraft.world.phys.AABB')
-const TypeRendu = Java.loadClass('net.minecraft.client.renderer.RenderType')
-const Etapes = Java.loadClass('net.minecraftforge.client.event.RenderLevelStageEvent$Stage')
-
-let atelier = {
-  ouvert:false, mode:1, mat:0, hauteur:3, modele:0, rot:0,
-  boutons:[], capture:-1, depart:null, fin:null, code:'', plan:null, volumes:[],
-  statut:'', retour:'', heure:0, info:'', jusqua:0, sansCouleur:false
+// La carte affiche les stocks lus par le serveur. Seul Bâtir envoie un ordre de pose.
+const Vue=Java.loadClass('fr.cossaks.vue.Carte')
+const Maquette=Java.loadClass('fr.cossaks.vue.Maquette')
+const a={
+  ouvert:false,mode:5,mat:0,hauteur:3,modele:11,rot:2,niveau:0,empreinte:false,
+  boutons:[],capture:-1,depart:null,fin:null,code:'',devis:'',plan:null,scene:null,
+  statut:'',retour:'',heure:0,info:'',jusqua:0,stock:null,lecture:0,icones:{},vues:{}
 }
 
-function effacerPlan() {
-  let a=atelier
-  a.depart=null; a.fin=null; a.code=''; a.plan=null; a.volumes=[]
+function annuler() {
+  a.depart=null; a.fin=null; a.code=''; a.devis=''; a.plan=null; a.scene=null
   a.statut=''; a.retour=''; a.info=''
 }
 function basculer() {
-  atelier.ouvert=!atelier.ouvert
-  atelier.boutons=[]
-  effacerPlan()
+  a.ouvert=!a.ouvert
+  a.boutons=[]
+  annuler()
 }
 function transmettre(valider) {
-  let a=atelier
   if(!a.fin || !a.plan || a.statut==='envoi')return
   a.statut=valider?'envoi':'calcul'
   a.heure=Date.now()
-  Client.player.sendData('cossaks_plan',{code:a.code,valider:valider})
+  Client.player.sendData('cossaks_plan',{code:a.code,devis:a.devis,valider:valider})
 }
+NetworkEvents.dataReceived('cossaks_solde',ev=>{
+  let d=ev.data
+  a.stock={bois:d.getInt('bois'),pierre:d.getInt('pierre'),libre:d.getBoolean('libre'),
+    nom:String(d.getString('nom')),racks:d.getInt('racks')}
+})
 NetworkEvents.dataReceived('cossaks_resultat',ev=>{
-  let d=ev.data, a=atelier
-  if(!a.fin || String(d.getString('code'))!==a.code)return
+  let d=ev.data
+  if(!a.fin || String(d.getString('code'))!==a.code || String(d.getString('devis'))!==a.devis)return
   let pose=d.getBoolean('valider')
   if(a.statut==='envoi' && !pose)return
   let message=String(d.getString('message'))
@@ -42,71 +38,104 @@ NetworkEvents.dataReceived('cossaks_resultat',ev=>{
     a.retour=message
   }else if(pose){
     let n=a.plan.blocs.length
-    effacerPlan()
-    a.info=n===1?'Bloc posé':n+' blocs posés'
+    annuler()
+    a.ouvrage=String(d.getString('ouvrage'))
+    a.nombre=n
+    a.confirmation=0
+    a.info=(n===1?'Bloc posé':n+' blocs posés')+'   •   Clique pour recommencer'
     a.jusqua=Date.now()+2400
   }else{
     a.statut='pret'
     a.retour=''
   }
 })
-
+NetworkEvents.dataReceived('cossaks_demoli',ev=>{
+  let erreur=String(ev.data.getString('message'))
+  if(!erreur)a.ouvrage=''
+  a.info=erreur||'Démontage terminé'
+  a.jusqua=Date.now()+3200
+  a.confirmation=0
+})
+function lire(x,y,z){return String(Client.level.getBlock(x,y,z).id)}
 function pointVise() {
-  let pos=CurseurRTS.getPreselectedBlockPos()
+  let pos=Vue.curseur()
   if(!pos)return null
-  let sol=String(Client.level.getBlock(pos.x,pos.y,pos.z).id)
+  let sol=lire(pos.x,pos.y,pos.z)
   let herbe=sol==='minecraft:grass'||sol==='minecraft:fern'||sol==='minecraft:snow'
   return [pos.x,herbe?pos.y:pos.y+1,pos.z]
 }
-function deuxClics() {return atelier.mode>0 && atelier.mode<5}
-function recalculer(point) {
-  let a=atelier, p=a.depart||point, q=a.fin||point||p
-  if(!p || !q)return
-  let req=[a.mode,a.mat,a.hauteur,a.modele,a.rot,p[0],p[1],p[2],q[0],q[2]]
+function deuxClics() {return a.mode>0 && a.mode<5}
+function maquette(plan,terrain){
+  let scene=new Maquette()
+  for(let b of plan.blocs) {
+    let occupe=terrain && (!!plan.defauts[b[0]+','+b[1]+','+b[2]] ||
+      remplacables.indexOf(lire(b[0],b[1],b[2]))<0)
+    scene.ajouter(b[0],b[1],b[2],etatBloc(b),!matieres[b[3]].partiel,occupe)
+  }
+  return scene
+}
+function miniature(){
+  let cle=a.modele+'-'+a.rot
+  if(!a.vues[cle])a.vues[cle]=maquette(tracerPlan([5,0,1,a.modele,a.rot,0,64,0,0,0]),false)
+  return a.vues[cle]
+}
+function recalculer(point,force) {
+  let p=a.depart||point, q=a.fin||point||p
+  if(!p || !q){a.scene=null;a.plan=null;a.code='';return}
+  let req=[a.mode,a.mat,a.hauteur,a.modele,a.rot,p[0],p[1]+a.niveau,p[2],q[0],q[2]]
   let code=req.join(',')
-  if(a.code===code)return
+  if(!force && a.code===code)return
   a.code=code; a.statut=''; a.retour=''
-  a.plan=tracerPlan(req)
-  a.volumes=a.plan?a.plan.blocs.map(b=>new Limites(b[0],b[1],b[2],b[0]+1,b[1]+1,b[2]+1)):[]
+  let base=tracerPlan(req)
+  a.plan=base?asseoir(base,req[6],lire):null
+  a.scene=a.plan?maquette(a.plan,true):null
+  a.devis=a.plan?a.plan.bois+','+a.plan.minerai+','+a.plan.blocs.length:''
   if(a.fin && a.plan)transmettre(false)
 }
 function choisirPoint() {
-  let a=atelier, pt=pointVise()
+  let pt=pointVise()
   if(!pt)return
-  if(a.fin)effacerPlan()
+  if(a.fin)annuler()
   a.info=''
   if(!a.depart){
     a.depart=pt
     if(!deuxClics())a.fin=pt
   }else a.fin=pt
-  a.code=''
-  recalculer(pt)
+  recalculer(pt,true)
 }
 function agir(cle) {
-  let a=atelier
-  if(cle==='ouvrir' || cle==='fermer'){basculer();return}
   if(a.statut==='envoi')return
-  if(cle==='effacer'){effacerPlan();return}
+  if(cle==='defaire' && a.ouvrage){
+    if(a.confirmation>Date.now()){
+      a.confirmation=0
+      Client.player.sendData('cossaks_demolir',{id:a.ouvrage})
+    }else a.confirmation=Date.now()+5000
+    return
+  }
+  a.confirmation=0
+  if(cle==='ouvrir' || cle==='fermer'){basculer();return}
+  if(cle==='effacer'){annuler();return}
   if(cle==='ok'){
-    if(a.fin && a.plan && a.statut!=='calcul')transmettre(a.statut==='pret')
+    if(a.statut==='pret')transmettre(true)
+    else if(a.statut==='refus')recalculer(a.fin,true)
     return
   }
-  if(/^m[0-5]$/.test(cle)){
-    a.mode=Number(cle.substring(1))
-    effacerPlan()
-    return
-  }
-  if(cle==='vide')return
-  let sens=cle==='suivant'?1:-1
-  if(cle==='plus')a.hauteur=Math.min(8,a.hauteur+1)
+  if(cle==='empreinte'){a.empreinte=!a.empreinte;return}
+  if(/^m[0-5]$/.test(cle)){a.mode=Number(cle.substring(1));annuler();return}
+  if(/^g[0-3]$/.test(cle))a.modele=Number(cle.substring(1))*5
+  else if(/^p[0-7]$/.test(cle))a.mat=Number(cle.substring(1))
+  else if(cle==='plus')a.hauteur=Math.min(8,a.hauteur+1)
   else if(cle==='moins')a.hauteur=Math.max(1,a.hauteur-1)
-  else if(cle==='tourner')a.rot=(a.rot+1)%4
-  else if(a.mode===5)a.modele=(a.modele+sens+modeles.length)%modeles.length
-  else a.mat=(a.mat+sens+matieres.length)%matieres.length
+  else if(cle==='monter')a.niveau=Math.min(2,a.niveau+1)
+  else if(cle==='baisser')a.niveau=Math.max(-2,a.niveau-1)
+  else if(cle==='tourner' && a.mode===5)a.rot=(a.rot+1)%4
+  else if(cle==='suivant'||cle==='precedent')a.modele=(a.modele+(cle==='suivant'?1:19))%20
+  else return
   if(a.fin)recalculer(a.fin)
+  else {a.code='';a.plan=null;a.scene=null}
 }
-function boutonSous(x,y) {
-  let bs=atelier.boutons
+function sous(x,y) {
+  let bs=a.boutons
   for(let i=bs.length-1;i>=0;i--) {
     let b=bs[i]
     if(x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h)return b.cle
@@ -114,145 +143,169 @@ function boutonSous(x,y) {
   return ''
 }
 
-function dessinerAtelier(e) {
-  if(!(e.screen instanceof EcranRTS))return
-  let a=atelier, g=e.guiGraphics, font=Client.font
-  let w=g.guiWidth(), echelle=Math.min(1,(w-161)/268)
-  let origine=Math.max(95,Math.floor((w-268*echelle)/2))
-  let mx=(e.mouseX-origine)/echelle, my=(e.mouseY-4)/echelle
-  let pose=g.pose()
-  a.boutons=[]
-  function zone(cle,x,y,l,h) {
-    a.boutons.push({cle:cle,x:origine+x*echelle,y:4+y*echelle,w:l*echelle,h:h*echelle})
+function dessiner(e){
+  if(!(e.screen instanceof Vue))return
+  let g=e.guiGraphics, font=Client.font, w=g.guiWidth(), h=g.guiHeight()
+  let ech=Math.min(1,(w-8)/356), ox=Math.floor((w-356*ech)/2), oy=Math.floor(h-101*ech)
+  let mx=(e.mouseX-ox)/ech, my=(e.mouseY-oy)/ech
+  let t=Date.now(), pose=g.pose(), stock=a.stock
+  if(t-a.lecture>5000){
+    a.lecture=t
+    Client.player.sendData('cossaks_stock',{})
   }
-  function fond(x,y,l,h,c) {g.fill(x,y,x+l,y+h,c|0)}
-  function texte(s,x,y,c) {RenduRTS.drawScaledString(g,font,String(s),x,y,c,1)}
-  function centre(s,x,y,l,c) {texte(s,x+Math.floor((l-font.width(String(s)))/2),y,c)}
-  function bouton(cle,s,x,y,l,actif,inactif){
-    zone(cle,x,y,l,15)
-    let sur=mx>=x && mx<x+l && my>=y && my<y+15
-    fond(x,y,l,15,inactif?0xFF27313A:sur?0xFFEAC37F:actif?0xFF5EBEAA:0xFF506274)
-    fond(x+1,y+1,l-2,13,inactif?0xFF1E2831:actif?0xFF205348:sur?0xFF514330:0xFF283848)
-    centre(s,x,y+4,l,inactif?0x8795A3:actif?0xADFFDF:sur?0xFFF0CB:0xF1F4F7)
+  a.boutons=[]
+  function zone(cle,x,y,l,k){
+    a.boutons.push({cle:cle,x:ox+x*ech,y:oy+y*ech,w:l*ech,h:k*ech})
+  }
+  function sur(x,y,l,k){return mx>=x && mx<x+l && my>=y && my<y+k}
+  function fond(x,y,l,k,c){g.fill(x,y,x+l,y+k,c|0)}
+  function texte(s,x,y,c){Maquette.texte(g,String(s),x,y,c)}
+  function centre(s,x,y,l,c){texte(s,x+Math.floor((l-font.width(String(s)))/2),y,c)}
+  function court(s,l){return font.width(s)>l?font.plainSubstrByWidth(s,l-7)+'…':s}
+  function cadre(x,y,l,k){
+    fond(x-1,y-1,l+2,k+2,0xC70A1113)
+    fond(x,y,l,k,0xFF947850)
+    fond(x+1,y+1,l-2,k-2,0xFA182427)
+    fond(x+2,y+2,l-4,1,0xFF334145)
+  }
+  function bouton(cle,s,x,y,l,k,actif,gris) {
+    zone(cle,x,y,l,k)
+    let dessus=sur(x,y,l,k)
+    fond(x,y,l,k,gris?0xFF324045:dessus?0xFFF6D897:actif?0xFFD8B16A:0xFF48595C)
+    fond(x+1,y+1,l-2,k-2,gris?0xFF223034:actif?0xFF5F492A:dessus?0xFF3D5051:0xFF263639)
+    if(s)centre(s,x,y+Math.floor((k-8)/2),l,gris?0x88999B:dessus||actif?0xFFE7AE:0xDFE7E2)
+  }
+  function icone(id,x,y){
+    if(!a.icones[id])a.icones[id]=Item.of(id)
+    Maquette.icone(g,a.icones[id],x,y)
   }
   pose.pushPose()
   try {
-    pose.translate(origine,4,300)
-    pose.scale(echelle,echelle,1)
+    pose.translate(ox,oy,200)
+    pose.scale(ech,ech,1)
+    let haut=Math.round((6-oy)/ech)
+    zone('fond',0,haut,356,22)
+    cadre(0,haut,356,22)
+    let nom=stock&&stock.nom?stock.nom:'Campement'
+    texte(court(nom,81),7,haut+7,0xFFDE9C)
+    let libre=stock && stock.libre
+    icone(matieres[0].id,90,haut+3)
+    texte(libre?'∞':stock?stock.bois:'…',110,haut+7,0xF5D29A)
+    icone(matieres[6].id,153,haut+3)
+    texte(libre?'∞':stock?stock.pierre:'…',173,haut+7,0xDEE5E7)
+    texte('♥ '+Math.ceil(Client.player.health),216,haut+7,0xFF9986)
+    bouton('centre','Centrer',252,haut+4,44,14,false,false)
+    bouton('sortie','F12  X',299,haut+4,52,14,false,false)
     if(!a.ouvert){
-      bouton('ouvrir','Construire  F6',87,0,94,false,false)
+      let confirmer=a.confirmation>t
+      if(a.ouvrage){
+        bouton('ouvrir','Construire   F6',58,75,116,19,true,false)
+        bouton('defaire',confirmer?'Confirmer le retrait':'Défaire '+a.nombre+(a.nombre===1?' bloc':' blocs'),177,75,121,19,confirmer,false)
+      }else bouton('ouvrir','Construire   F6',119,75,118,19,true,false)
+      let aide=confirmer?'Dernier ouvrage • retour dans ton inventaire':t<a.jusqua?a.info:''
+      if(aide){
+        cadre(48,53,260,18)
+        centre(court(aide,251),48,58,260,0xF9DDA9)
+      }
       return
     }
-    zone('vide',0,0,268,85)
-    if(!a.fin && !(mx>=0 && mx<268 && my>=0 && my<85) && !InterfaceRTS.isMouseOverAnyButtonOrHud())recalculer(pointVise())
-    if((a.statut==='calcul'||a.statut==='envoi') && Date.now()-a.heure>6000){
-      a.statut='refus'; a.retour='Vérifie à nouveau le terrain'
+    zone('fond',0,0,356,95)
+    if(!a.fin && !sous(e.mouseX,e.mouseY))recalculer(pointVise())
+    if((a.statut==='calcul'||a.statut==='envoi')&&t-a.heure>7500){
+      a.statut='refus';a.retour='Vérifie à nouveau le terrain'
     }
-    fond(0,0,268,85,0xFF927C54)
-    fond(1,1,266,83,0xF515202B)
-    texte('CHANTIER',6,7,0xFFDB94)
-    let plan=a.plan, stock=StockLocal.getOwnResources()
-    let manque=plan && stock && (plan.bois>stock.wood || plan.minerai>stock.ore)
-    a.rouge=!!manque || a.statut==='refus'
-    if(plan){
-      texte(plan.blocs.length+(plan.blocs.length===1?' bloc':' blocs'),66,7,0xF1F4F7)
-      texte(plan.bois+' bois',127,7,stock && plan.bois>stock.wood?0xFC9379:0xFFDA8F)
-      texte(plan.minerai+' minerai',180,7,stock && plan.minerai>stock.ore?0xFC9379:0xC5D8F3)
-    }
-    bouton('fermer','X',247,3,17,false,false)
-    outils.forEach((s,i)=>bouton('m'+i,s,5+i*43,20,42,a.mode===i,false))
-    bouton('precedent','<',5,38,19,false,false)
-    bouton('suivant','>',149,38,19,false,false)
-    if(a.mode===5){
-      centre((a.modele+1)+'/20  '+modeles[a.modele],25,42,123,0xF4DFC0)
-      bouton('tourner','Pivoter  '+(a.rot*90)+'°',172,38,90,false,false)
+    cadre(0,0,356,95)
+    let plan=a.plan, modele=a.mode===5
+    outils.forEach((s,i)=>bouton('m'+i,s,5+i*43,5,41,15,i===a.mode,false))
+    bouton('empreinte',a.empreinte?'Vue 3D  V':'Tracé  V',265,5,66,15,a.empreinte,false)
+    bouton('fermer','X',333,5,18,15,false,false)
+    fond(5,24,57,51,0xFF34484A)
+    fond(6,25,55,49,0xFF101A1D)
+    if(modele){
+      miniature().miniature(g,33,49,49)
+      familles.forEach((titre,i)=>bouton('g'+i,titre,66+i*49,24,48,14,Math.floor(a.modele/5)===i,false))
+      bouton('precedent','<',66,41,19,15,false,false)
+      centre((a.modele+1)+'/20   '+modeles[a.modele],86,45,154,0xFFE4AF)
+      bouton('suivant','>',242,41,19,15,false,false)
+      bouton('tourner','R  Pivoter '+(a.rot*90)+'°',66,60,93,15,false,false)
     }else{
-      centre(matieres[a.mat].nom,25,42,123,0xF4DFC0)
-      if(a.mode===0 || a.mode===2)centre('Haut. 1',172,42,90,0xABC1CE)
-      else {
-        bouton('moins','-',172,38,18,false,a.hauteur===1)
-        centre('Haut. '+a.hauteur,191,42,52,0xDCE9F0)
-        bouton('plus','+',244,38,18,false,a.hauteur===8)
+      pose.pushPose()
+      pose.translate(16,32,1);pose.scale(2.15,2.15,1)
+      icone(matieres[a.mat].id,0,0)
+      pose.popPose()
+      let vue=a.mat
+      for(let j=0;j<paletteLibre;j++){
+        bouton('p'+j,'',66+24*j,24,23,20,j===a.mat,false)
+        icone(matieres[j].id,70+24*j,26)
+        if(sur(66+24*j,24,23,20))vue=j
       }
+      centre(matieres[vue].nom,66,48,192,0xFFE4AF)
+      if(deuxClics()){
+        bouton('moins','-',66,60,17,15,false,a.hauteur===1)
+        centre('Haut. '+a.hauteur,83,64,59,0xDEE5E7)
+        bouton('plus','+',142,60,17,15,false,a.hauteur===8)
+      }else centre('1 couche',66,64,93,0xA6B8BB)
     }
-    let conseil=deuxClics()?(a.depart?'Choisis le second point':'Choisis le premier point'):'Clique sur le terrain'
-    if(a.fin)conseil='Vérification du terrain…'
-    if(a.statut==='pret')conseil='Terrain libre • prêt à bâtir'
-    if(a.statut==='envoi')conseil='Construction en cours…'
-    if(a.statut==='refus')conseil=a.retour
-    if(a.code && !plan)conseil='Tracé trop grand • réduis-le'
-    if(a.info && Date.now()<a.jusqua)conseil=a.info
-    if(font.width(conseil)>162)conseil=font.plainSubstrByWidth(conseil,155)+'…'
-    texte(conseil,6,58,a.statut==='refus'?0xFF9A84:a.statut==='pret'?0x83E6B3:0xF2EDE3)
-    let aide='Clic droit pour annuler'
-    if(plan && stock && a.fin){
-      let bois=stock.wood-plan.bois, minerai=stock.ore-plan.minerai
-      if(manque){
-        let absent=[]
-        if(bois<0)absent.push((-bois)+' bois')
-        if(minerai<0)absent.push((-minerai)+' minerai')
-        aide='Manque '+absent.join(' et ')
-      }else if(a.statut==='pret')aide='Reste '+bois+' bois • '+minerai+' minerai'
-    }
-    if(font.width(aide)>162)aide=font.plainSubstrByWidth(aide,155)+'…'
-    texte(aide,6,71,manque?0xFFAB86:0xA7BECF)
-    bouton('effacer','Effacer',168,62,43,false,!a.depart)
-    bouton('ok',a.statut==='refus'?'Revoir':'Bâtir',213,62,49,a.statut==='pret',a.statut!=='pret'&&a.statut!=='refus')
+    bouton('baisser','-',168,60,17,15,false,a.niveau===-2)
+    centre('Sol '+(a.niveau>0?'+':'')+a.niveau,185,64,59,0xDEE5E7)
+    bouton('monter','+',244,60,17,15,false,a.niveau===2)
+    fond(265,24,86,33,0xFF0F1A1D)
+    centre(plan?(plan.blocs.length+(plan.blocs.length===1?' bloc':' blocs')):'Coût',265,27,86,0xDCE6E0)
+    icone(matieres[0].id,266,38)
+    icone(matieres[6].id,309,38)
+    let bois=plan?plan.bois:0,pierre=plan?plan.minerai:0
+    let db=stock&&!libre?bois-stock.bois:0, dp=stock&&!libre?pierre-stock.pierre:0
+    texte(plan?bois:'-',283,42,db>0?0xFF897A:0xF6DBAE)
+    texte(plan?pierre:'-',326,42,dp>0?0xFF897A:0xEBF0F1)
+    let pret=a.statut==='pret', refus=a.statut==='refus'
+    bouton('ok',refus?'Revoir':'Bâtir',265,60,86,15,pret,!pret&&!refus)
+    bouton('effacer','Annuler',265,77,86,14,false,!a.depart)
+    let info=deuxClics()?(a.depart?'Choisis le second point':'Choisis le premier point'):'Clique sur le terrain pour vérifier la place'
+    if(a.fin)info='Vérification…'
+    if(pret)info=stock&&!libre?'Après la pose    '+(stock.bois-bois)+' planches   •   '+(stock.pierre-pierre)+' pierres':'Terrain libre'
+    if(a.statut==='envoi')info='Construction en cours…'
+    if(refus)info=a.retour
+    if(db>0||dp>0)info='Manque   '+(db>0?db+' planches  ':'')+(dp>0?dp+' pierres':'')
+    if(a.code && !plan)info='Tracé trop grand   •   384 blocs maximum'
+    if(a.info&&t<a.jusqua)info=a.info
+    if(sur(0,haut,211,22))info=stock&&stock.racks?'Entrepôt de la colonie puis inventaire':'Réserves de ton inventaire'
+    texte(court(info,253),7,81,refus||db>0||dp>0?0xFFA38A:pret?0x90E3AE:0xCFDBD8)
   }finally{pose.popPose()}
 }
 
-function apercuMonde(e) {
-  let a=atelier
-  if(!a.ouvert || e.stage!=Etapes.AFTER_CUTOUT_BLOCKS || !a.volumes.length || !(Client.screen instanceof EcranRTS))return
-  let valide=a.statut==='pret'
-  let r=a.rouge?1:valide?0.25:0.38, v=a.rouge?0.25:0.95, b=a.rouge?0.18:valide?0.58:1
-  if(!a.sansCouleur){
-    try {
-      let pinceau=Client.renderBuffers().bufferSource().getBuffer(TypeRendu.entityTranslucent(RenduRTS.WHITE_TEXTURE))
-      a.volumes.forEach(box=>RenduRTS.drawSolidBox(e.poseStack,pinceau,box,null,r,v,b,0.28,RenduRTS.WHITE_TEXTURE))
-    } catch(err) {
-      a.sansCouleur=true
-      console.warn('Aperçu en fil de fer : '+err)
-    }
-  }
-  a.volumes.forEach(box=>RenduRTS.drawLineBox(e.poseStack,box,r,v,b,0.92))
-}
-
+ClientEvents.loggedOut(()=>{a.ouvrage='';a.vues={};annuler()})
 global.atelierClient={
-  dessiner:dessinerAtelier, monde:apercuMonde,
-  appuyer(e) {
-    if(!(e.screen instanceof EcranRTS) || (e.button!==0 && e.button!==1))return
-    let cle=boutonSous(e.mouseX,e.mouseY)
-    if(!cle && (!atelier.ouvert || InterfaceRTS.isMouseOverAnyButtonOrHud()))return
+  dessiner:dessiner,
+  monde(e){if(a.ouvert && a.scene && Vue.active())a.scene.monde(e,a.statut==='pret',a.empreinte)},
+  appuyer(e){
+    if(!(e.screen instanceof Vue)||(e.button!==0&&e.button!==1))return
+    let cle=sous(e.mouseX,e.mouseY)
     e.setCanceled(true)
-    atelier.capture=e.button
-    if(atelier.statut==='envoi')return
+    a.capture=e.button
+    if(a.statut==='envoi')return
     if(e.button===1){
-      if(atelier.depart)effacerPlan()
-      else basculer()
-    }else if(cle)agir(cle)
-    else choisirPoint()
+      if(a.depart)annuler()
+      else if(a.ouvert)basculer()
+    }else if(cle==='centre')e.screen.recentrer()
+    else if(cle==='sortie')e.screen.onClose()
+    else if(cle)agir(cle)
+    else if(a.ouvert)choisirPoint()
   },
-  relacher(e) {
-    if(atelier.capture===e.button){atelier.capture=-1; e.setCanceled(true)}
-  },
-  glisser(e) {
-    if(atelier.capture===e.button)e.setCanceled(true)
-  },
-  fermer(e) {
-    if(e.screen instanceof EcranRTS){
-      atelier.ouvert=false; atelier.capture=-1; atelier.boutons=[]
-      effacerPlan()
+  relacher(e){if(a.capture===e.button){a.capture=-1;e.setCanceled(true)}},
+  glisser(e){if(a.capture===e.button)e.setCanceled(true)},
+  fermer(e){
+    if(e.screen instanceof Vue){
+      a.ouvert=false;a.confirmation=0;a.capture=-1;a.boutons=[];a.stock=null;a.lecture=0
+      annuler()
     }
   },
-  touche(e) {
-    if(e.screen instanceof EcranRTS && e.keyCode===295){
-      e.setCanceled(true); basculer()
-    }
+  touche(e){
+    if(!(e.screen instanceof Vue))return
+    if(e.keyCode===295){e.setCanceled(true);agir('ouvrir')}
+    else if(a.ouvert && e.keyCode===82){e.setCanceled(true);agir('tourner')}
+    else if(a.ouvert && e.keyCode===86){e.setCanceled(true);agir('empreinte')}
   },
-  raccourci(e) {
-    if(e.action!==1 || !Client.player || Client.screen)return
-    if(e.key===295)Client.player.connection.sendCommand('village carte')
-    if(e.key===296)Client.player.connection.sendCommand('village')
+  raccourci(e){
+    if(e.action===1 && Client.player && !Client.screen && e.key===296)Client.player.connection.sendCommand('village')
   }
 }

@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "fr.cossaks.vue.mix",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["PositionCamera", "Projection"],
+  "injectors": { "defaultRequire": 1 }
+}

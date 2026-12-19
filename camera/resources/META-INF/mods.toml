@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="All Rights Reserved"
+[[mods]]
+modId="cossaks_vue"
+version="0.3.0"
+displayName="Cossaks • Vue aérienne"
+description='''Caméra orthographique et aperçu des chantiers de la colonie.'''
+[[dependencies.cossaks_vue]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="BOTH"
