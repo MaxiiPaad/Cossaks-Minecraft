@@ -96,8 +96,14 @@ def construire(dossier=None):
         "overrides/schematics/porte_du_bourg.nbt": porte(),
     }
     for chemin in ("overrides/config/effortlessbuilding-common.toml",
-                   "overrides/kubejs/server_scripts/village.js"):
+                   "overrides/kubejs/startup_scripts/atelier.js"):
         fichiers[chemin] = (ROOT / chemin).read_bytes()
+    # La même géométrie est chargée sur les deux côtés, sans état mutable partagé.
+    serveur = "overrides/kubejs/server_scripts/village.js"
+    client = "overrides/kubejs/client_scripts/atelier.js"
+    plans = (ROOT / "src/plans.js").read_bytes()
+    fichiers[serveur] = (ROOT / serveur).read_bytes() + plans + (ROOT / "src/chantier.js").read_bytes()
+    fichiers[client] = plans + (ROOT / "src/atelier_client.js").read_bytes()
     sortie = ROOT / ("Cossaks-Minecraft-" + index["versionId"] + ".mrpack")
     with ZipFile(sortie, "w") as archive:
         for chemin, contenu in sorted(fichiers.items()):

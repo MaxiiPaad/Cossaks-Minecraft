@@ -64,6 +64,7 @@ function menuVillage(p, compte) {
   p.tell(Text.of('VILLAGE   •   ' + p.username).gold().bold())
   if (compte) {
     p.tell('Bois ' + compte.wood + '   |   Minerai ' + compte.ore + '   |   Vivres ' + compte.food)
+    p.tell(Text.of('Vue aérienne • F6 pour construire près de ton village.').gray())
   } else {
     if (!p.isSpectator() && p.server.isSingleplayerOwner(p.gameProfile)) {
       p.tell(bouton('Prendre le commandement', 'carte', 'Passe en spectateur dans ton monde solo.'))
@@ -225,5 +226,5 @@ ServerEvents.commandRegistry(event => {
 
 PlayerEvents.loggedIn(event => {
   event.player.tell(Text.of('Cossaks Minecraft  •  ').gold().append(bouton('Village', '', 'Afficher le menu du village'))
-    .append(Text.of('Tape /village pour commencer.').gray()))
+    .append(Text.of('F7 ou /village pour commencer.').gray()))
 })
