@@ -9,6 +9,73 @@ const a={
 
 const GestionClient=Java.loadClass('com.minecolonies.api.colony.IColonyManager')
 let choisi='', numero=0, dernierClic=0, doubleClic=false
+const OutilColonie=Java.loadClass('com.ldtteam.structurize.client.gui.WindowExtendedBuildTool')
+const FicheColon=Java.loadClass('com.minecolonies.core.client.gui.citizen.MainWindowCitizen')
+let placement=false, habitant=null
+function quitterChoix(){
+  numero++
+  choisi=''
+  habitant=null
+  placement=false
+  a.jusqua=0
+}
+function outilEquipe(){return String(Client.player.mainHandItem.id)==='structurize:sceptergold'}
+function lancerPlan(){
+  if(!outilEquipe()){messageCarte('Tiens l’outil de construction en main • F12 pour revenir');return}
+  quitterChoix()
+  placement=true
+}
+function viserPlan(){
+  if(!outilEquipe()){quitterChoix();messageCarte('Reprends l’outil de construction');return}
+  let pt=pointVise()
+  if(!pt){messageCarte('Choisis un bloc de terrain');return}
+  let pos=Client.level.getBlock(pt[0],pt[1],pt[2]).pos
+  if(Client.player.blockPosition().distSqr(pos)>48*48||!Client.level.hasChunkAt(pos)){
+    messageCarte('Terrain hors de portée • rapproche-toi à pied');return
+  }
+  Vue.active().cadrer(pos.x,pos.y,pos.z)
+  new OutilColonie(pos,1).open()
+}
+function colonieVue(){
+  let c=GestionClient.getInstance().getColonyView(Client.level,Client.player.blockPosition())
+  return c&&a.stock&&c.getID()===a.stock.id?c:null
+}
+function parcourirColons(sens){
+  let c=colonieVue(), liste=c?c.getCitizens().values().toArray():[]
+  if(!liste.length){messageCarte('Aucun habitant disponible');return}
+  let ids=[]
+  for(let i=0;i<liste.length;i++)ids.push(liste[i].getId())
+  ids.sort((x,y)=>x-y)
+  let index=ids.indexOf(habitant?habitant.id:-1)
+  let id=ids[((index<0?0:index+sens)+ids.length)%ids.length]
+  quitterChoix()
+  let v=c.getCitizen(id), p=v.getPosition(), metier=v.getJobComponent()
+  habitant={id:id,nom:String(v.getName()),travail:metier?String(metier.getString()):'Sans métier'}
+  if(p)Vue.active().cadrer(p.x,p.y,p.z)
+}
+function rappelerColon(){
+  let c=colonieVue(), v=c&&habitant?c.getCitizen(habitant.id):null
+  if(!v){quitterChoix();messageCarte('Habitant indisponible');return}
+  let pos=v.getWorkBuilding()
+  let bat=pos?c.getClientBuildingManager().getBuilding(pos):null
+  if(!bat){messageCarte('Aucun lieu de travail disponible');return}
+  if(!(habitant.confirmer>Date.now())){
+    habitant.confirmer=Date.now()+4000
+    messageCarte('Confirmer le rappel au travail ? Clique de nouveau')
+    return
+  }
+  habitant.confirmer=0
+  let Rappel=Java.loadClass('com.minecolonies.core.network.messages.server.colony.citizen.RecallSingleCitizenMessage')
+  let Reseau=Java.loadClass('com.minecolonies.core.Network')
+  Reseau.getNetwork().sendToServer(new Rappel(bat,v.getId()))
+  messageCarte('Demande de rappel envoyée')
+}
+function consulterColon(){
+  let c=colonieVue(), v=c&&habitant?c.getCitizen(habitant.id):null
+  if(!v){quitterChoix();messageCarte('Habitant indisponible');return}
+  new FicheColon(v).open()
+}
+
 function reference(b){return [b.x,b.y,b.z].join(',')}
 function selection(){
   let liste=a.stock?a.stock.liste:[]
@@ -74,6 +141,7 @@ function annuler() {
   a.statut=''; a.retour=''; a.info=''
 }
 function basculer() {
+  quitterChoix()
   a.ouvert=!a.ouvert
   a.boutons=[]
   annuler()
@@ -86,7 +154,7 @@ function transmettre(valider) {
 }
 NetworkEvents.dataReceived('cossaks_solde',ev=>{
   let d=ev.data
-  if(!a.stock||a.stock.id!==d.getInt('id'))choisi=''
+  if(!a.stock||a.stock.id!==d.getInt('id'))quitterChoix()
   a.stock={id:d.getInt('id'),liste:JSON.parse(String(d.getString('registre'))),
     pop:d.getInt('population'),max:d.getInt('capacite'),db:d.getInt('depotBois'),dp:d.getInt('depotPierre'),bois:d.getInt('bois'),pierre:d.getInt('pierre'),libre:d.getBoolean('libre'),
     nom:String(d.getString('nom')),racks:d.getInt('racks')}
@@ -171,7 +239,12 @@ function choisirPoint() {
 function agir(cle) {
   if(a.statut==='envoi')return
   if(cle==='gerer'){gerer();return}
-  if(cle==='suivant'||cle==='precedent'){parcourir(cle==='suivant'?1:-1);return}
+  if(cle==='retour'){quitterChoix();return}
+  if(cle==='colonie'){if(placement)quitterChoix();else lancerPlan();return}
+  if(cle==='rappel'){rappelerColon();return}
+  if(cle==='fiche'){consulterColon();return}
+  if(cle==='avantColon'||cle==='apresColon'){parcourirColons(cle==='apresColon'?1:-1);return}
+  if(!a.ouvert&&(cle==='suivant'||cle==='precedent')){parcourir(cle==='suivant'?1:-1);return}
   if(cle==='defaire' && a.ouvrage){
     if(a.confirmation>Date.now()){
       a.confirmation=0
@@ -279,14 +352,26 @@ function dessiner(e){
           texte(court((stock.liste.indexOf(b)+1)+'/'+stock.liste.length+'   '+(b.nom||'Bâtiment'),215),31,16,0xFFDE9C)
           texte(court('Niv. '+b.niveau+'   •   '+(b.ordre?'Ordre en cours':b.fini?'Construit':'À construire')+'   •   '+b.x+', '+b.z,215),31,31,0xBBD8D5)
           bouton('gerer','Gérer',250,14,75,27,true,false)
-        }else bouton('suivant','Mes bâtiments  >',105,29,146,19,false,false)
+        }else if(habitant){
+          cadre(0,8,356,40)
+          zone('fond',0,8,356,40)
+          bouton('avantColon','<',5,13,20,30,false,false)
+          bouton('apresColon','>',331,13,20,30,false,false)
+          texte(court(habitant.nom,211),31,16,0xFFDE9C)
+          texte(court(habitant.travail||'Sans métier',211),31,31,0xBBD8D5)
+          bouton('fiche','Fiche',250,11,75,16,true,false)
+          bouton('rappel','Rappeler',250,28,75,16,false,false)
+        }else if(!placement){
+          bouton('suivant','Mes bâtiments',56,29,121,19,false,false)
+          bouton('apresColon','Habitants',180,29,120,19,false,false)
+        }
       }
       let confirmer=a.confirmation>t
-      if(a.ouvrage){
-        bouton('ouvrir','Construire   F6',58,75,116,19,true,false)
-        bouton('defaire',confirmer?'Confirmer le retrait':'Défaire '+a.nombre+(a.nombre===1?' bloc':' blocs'),177,75,121,19,confirmer,false)
-      }else bouton('ouvrir','Construire   F6',119,75,118,19,true,false)
-      let aide=confirmer?'Dernier ouvrage • retour dans ton inventaire':t<a.jusqua?a.info:''
+      bouton('colonie',placement?'Annuler':'MineColonies',2,75,109,19,placement,false)
+      bouton('ouvrir','Plans libres  F6',114,75,123,19,true,false)
+      if(a.ouvrage)bouton('defaire',confirmer?'Confirmer':'Défaire '+a.nombre,240,75,114,19,confirmer,false)
+      else bouton('retour','Désélectionner',240,75,114,19,false,false)
+      let aide=confirmer?'Dernier ouvrage • retour dans ton inventaire':t<a.jusqua?a.info:placement?'Clique sur le terrain • clic droit pour annuler':''
       if(aide){
         cadre(48,53,260,18)
         centre(court(aide,251),48,58,260,0xF9DDA9)
@@ -370,18 +455,19 @@ global.atelierClient={
     if(e.button===1){
       if(a.depart)annuler()
       else if(a.ouvert)basculer()
-      else {choisi='';numero++;a.jusqua=0}
+      else quitterChoix()
     }else if(cle==='centre')e.screen.recentrer()
     else if(cle==='sortie')e.screen.onClose()
     else if(cle)agir(cle)
     else if(a.ouvert)choisirPoint()
-    else viserBatiment()
+    else if(placement)viserPlan()
+    else {habitant=null;viserBatiment()}
   },
   relacher(e){if(a.capture===e.button){a.capture=-1;e.setCanceled(true)}},
   glisser(e){if(a.capture===e.button)e.setCanceled(true)},
   fermer(e){
     if(e.screen instanceof Vue){
-      a.ouvert=false;a.confirmation=0;a.capture=-1;a.boutons=[];a.stock=null;a.lecture=0;choisi='';numero++;dernierClic=0
+      a.ouvert=false;a.confirmation=0;a.capture=-1;a.boutons=[];a.stock=null;a.lecture=0;quitterChoix();dernierClic=0
       annuler()
     }
   },

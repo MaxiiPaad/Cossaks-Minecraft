@@ -12,6 +12,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -38,7 +39,24 @@ public final class Carte extends Screen {
     }
 
     private static Minecraft jeu() { return Minecraft.m_91087_(); }
-    public static Carte active() { return jeu().f_91080_ instanceof Carte vue ? vue : null; }
+    public static Carte active() { return jeu().f_91080_ instanceof Carte vue ? vue : fenetre != null && jeu().f_91080_ == fenetre ? fond : null; }
+
+    // Limiter la projection aux fenêtres BlockUI ouvertes depuis cette carte.
+    private static Carte fond;
+    private static Screen fenetre;
+    @SubscribeEvent
+    public static void ouverture(ScreenEvent.Opening e) {
+        Carte precedente = active();
+        Screen suite = e.getNewScreen();
+        if (precedente != null && suite != null &&
+            suite.getClass().getName().equals("com.ldtteam.blockui.BOScreen")) {
+            fond = precedente;
+            fenetre = suite;
+        } else {
+            fond = null;
+            fenetre = null;
+        }
+    }
 
     @SubscribeEvent
     public static void touche(InputEvent.Key event) {

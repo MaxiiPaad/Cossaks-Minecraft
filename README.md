@@ -1,8 +1,8 @@
 # Cossaks Minecraft
 
-**0.4.0 • Minecraft Java 1.20.1 • Forge 47.4.32 • Java 17**
+**0.5.0 • Minecraft Java 1.20.1 • Forge 47.4.32 • Java 17**
 
-[**Cossaks-Minecraft-0.4.0.zip**](https://github.com/MaxiiPaad/Cossaks-Minecraft/blob/main/Cossaks-Minecraft-0.4.0.zip?raw=true) · [Capture en jeu](docs/apercu.jpg) · [Démarrer une colonie](https://minecolonies.com/wiki/tutorials/getting-started/)
+[**Cossaks-Minecraft-0.5.0.zip**](https://github.com/MaxiiPaad/Cossaks-Minecraft/blob/main/Cossaks-Minecraft-0.5.0.zip?raw=true) · [Capture en jeu](docs/apercu.jpg) · [Démarrer une colonie](https://minecolonies.com/wiki/tutorials/getting-started/)
 
 MineColonies gère les habitants, les métiers, les bâtiments et les livraisons. La caméra indépendante de Cossaks reprend la vue de dessus inclinée de Reign of Nether avec ses déplacements, son zoom et sa rotation. Le mod Reign of Nether a été retiré du profil. Tu peux te promener dans ta ville, ouvrir la carte et bâtir à côté de tes colons sans passer en Spectateur.
 
@@ -12,13 +12,29 @@ MineColonies gère les habitants, les métiers, les bâtiments et les livraisons
 
 ## Installer sur PC
 
-1. Connecte-toi au compte GitHub qui a accès au dépôt. Télécharge [Cossaks-Minecraft-0.4.0.zip](https://github.com/MaxiiPaad/Cossaks-Minecraft/blob/main/Cossaks-Minecraft-0.4.0.zip?raw=true) avec le bouton **Download raw file** si besoin. Le bouton vert **Code** télécharge les sources du dépôt.
+1. Connecte-toi au compte GitHub qui a accès au dépôt. Télécharge [Cossaks-Minecraft-0.5.0.zip](https://github.com/MaxiiPaad/Cossaks-Minecraft/blob/main/Cossaks-Minecraft-0.5.0.zip?raw=true) avec le bouton **Download raw file** si besoin. Le bouton vert **Code** télécharge les sources du dépôt.
 2. Dans [CurseForge](https://www.curseforge.com/download/app), ouvre **Minecraft → Importer → Choisir le fichier .zip**. [Guide d’importation](https://support.curseforge.com/support/solutions/articles/9000197912-sharing-modpacks-custom-profiles). Dans Prism Launcher, utilise **Ajouter une instance → Importer**. Laisse l’archive intacte. Elle contient la caméra, les scripts et le manifeste qui permet au lanceur de télécharger les 13 mods externes.
 3. Lance le nouveau profil en Java 17. Si ton PC a 16 Go de mémoire, commence avec 6 à 8 Go pour Minecraft. Crée **un nouveau monde solo en Survie**, idéalement dans une plaine proche d’une forêt.
 
 **Si tu viens de la 0.2.0**, garde ton ancienne instance et sa sauvegarde. Les factions, les unités, les blocs et les stocks de Reign of Nether ne sont pas convertis en colonie. N’ouvre pas ton monde d’origine avec le nouveau profil. Les anciennes commandes d’achat et de changement de mode ont été retirées.
 
-**Depuis la 0.3.0**, importe le nouveau profil séparément et copie ta sauvegarde dans son dossier `saves`. Conserve la sauvegarde d’origine. La liste des mods externes reste la même.
+**Depuis la 0.3.0 ou la 0.4.0**, importe le nouveau profil séparément et copie ta sauvegarde dans son dossier `saves`. Conserve la sauvegarde d’origine. La liste des mods externes reste la même.
+
+## Placer un bâtiment fonctionnel
+
+[Voir le plan du bâtisseur en jeu](docs/plan05.jpg)
+
+1. Tiens l’outil de construction de Structurize en main principale. Prends aussi le bloc de métier correspondant au bâtiment souhaité.
+2. Appuie sur **F12** et clique sur **MineColonies**. Si les plans libres sont ouverts, ferme-les avec **F6**.
+3. Clique sur le sol à 48 blocs maximum du personnage. Le clic droit annule le choix avant ouverture de l’outil.
+4. Dans l’outil officiel, choisis le style et le bâtiment, ajuste le plan et confirme. Les conditions de placement, les blocs requis et les permissions de MineColonies s’appliquent toujours.
+5. Pour lancer les travaux, sélectionne le bâtiment enregistré et utilise **Gérer** puis les options de construction. Le bâtisseur doit recevoir les matériaux demandés. Le tarif simplifié en bois et pierres reste réservé aux plans libres.
+
+## Retrouver un habitant
+
+[Voir la sélection du bâtisseur en jeu](docs/choix05.jpg)
+
+Dans ta colonie, utilise **F12 → Habitants** puis les flèches. Si une fiche est déjà ouverte sur la carte, fais un clic droit pour la désélectionner. **Fiche** ouvre l’interface de l’habitant. **Rappeler** envoie un ordre de rappel vers son lieu de travail après un deuxième clic dans les quatre secondes. Cette action suppose un poste attribué et accessible. Le serveur décide du résultat. Le rappel ne donne pas d’ordre de déplacement libre.
 
 ## Gérer la colonie depuis le ciel
 
@@ -30,7 +46,7 @@ Une fois ta colonie fondée, reste dans son territoire et ouvre la carte avec **
 2. Consulte le niveau, les coordonnées et l’état du chantier. Clique sur **Gérer** ou double-clique sur le bâtiment sélectionné pour passer à sa fenêtre MineColonies. Le clic droit désélectionne.
 3. Ferme la fenêtre MineColonies puis utilise **F12** pour revenir à la carte. Si un bâtiment éloigné est indisponible, rapproche-toi à pied pour charger le secteur.
 
-La deuxième barre, réservée au propriétaire, indique la population, la capacité, le nombre de bâtiments enregistrés et les matériaux des étagères chargées. Ces ressources sont déjà incluses dans les totaux de la première barre. Les données sont actualisées toutes les cinq secondes. Les bâtiments décoratifs libres ne figurent pas dans le registre. La création des bâtiments fonctionnels se fait toujours à pied et les actions de gestion conservent les restrictions de MineColonies.
+La deuxième barre, réservée au propriétaire, indique la population, la capacité, le nombre de bâtiments enregistrés et les matériaux des étagères chargées. Ces ressources sont déjà incluses dans les totaux de la première barre. Les données sont actualisées toutes les cinq secondes. Les bâtiments décoratifs libres ne figurent pas dans le registre. Les actions de gestion conservent les restrictions de MineColonies.
 
 ## Ta première partie
 
@@ -51,7 +67,7 @@ La deuxième barre, réservée au propriétaire, indique la population, la capac
 | Zoom | Molette |
 | Faire pivoter la caméra | **C** et **E** |
 | Revenir au personnage | Espace ou bouton **Centrer** |
-| Ouvrir ou fermer le chantier | **F6** ou bouton **Construire** |
+| Ouvrir ou fermer le chantier | **F6** ou bouton **Plans libres** |
 | Tourner le plan de 90° | **R** ou bouton **Pivoter** |
 | Alterner entre modèle texturé et tracé au sol | **V** |
 | Repartir du début | Clic droit ou **Annuler** |
@@ -109,6 +125,6 @@ node --test tests/*.cjs
 
 [Caméra et rendu](camera/src/fr/cossaks/vue) · [Géométrie et tarifs](src/plans.js) · [États orientés](src/etats.js) · [Interface](src/atelier_client.js) · [Réserves](overrides/kubejs/server_scripts/village.js) · [Validation serveur](src/chantier.js)
 
-[Profil 0.3.0](Cossaks-Minecraft-0.3.0.zip)
+[Profil 0.4.0](Cossaks-Minecraft-0.4.0.zip) · [Profil 0.3.0](Cossaks-Minecraft-0.3.0.zip)
 
 Versions précédentes pour les parties Reign of Nether — [0.2.0](Cossaks-Minecraft-0.2.0.mrpack) et [0.1.0](Cossaks-Minecraft-0.1.0.mrpack).
