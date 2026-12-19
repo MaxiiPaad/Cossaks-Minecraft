@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.jar
+logs/
+crash-reports/
+saves/
+.DS_Store
